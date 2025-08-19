@@ -86,7 +86,7 @@ OtpTextField(
     onError = { /* ❌ Wrong OTP Call Resent Logic */ }
 )
 ````
-<img src="https://github.com/atharvyadav22/otpVerificationKmp/readme_assets/demo_usage.gif" width="300" alt="Demo usage">
+<img src="https://raw.githubusercontent.com/atharvyadav22/otpVerificationKmp/main/readme_assets/demo_usage.gif" width="300" alt="Demo usage">
 
 👉 **See full demo with multiple styles here**:
 [LibraryPreview.kt](https://github.com/atharvyadav22/otpVerificationKmp/blob/main/sampleapplication/src/main/java/com/aystudio/sampleapplication/ui/LibraryPreview.kt)
