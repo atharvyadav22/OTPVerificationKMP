@@ -44,17 +44,30 @@ import kotlin.math.roundToInt
  * A composable function that provides a highly customizable OTP input field.
  * It handles user input, verification state, and error animations automatically.
  *
+ * Features:
+ * - Supports different shapes: RoundedBox, Circle, Underline.
+ * - Adaptive spacing: evenly spaced by default, optionally customizable.
+ * - Customizable box size, border size, and text style.
+ * - Shake animation on error with configurable magnitude, duration, and repetitions.
+ * - Success and error state callbacks.
+ * - Optional SMS auto-fill integration.
+ *
  * @param otpValue The current value of the OTP field.
- * @param onOtpValueChange A callback that is invoked when the OTP value changes.
+ * @param onOtpValueChange A callback invoked when the OTP value changes.
  * @param otpLength The total number of digits in the OTP.
- * @param verifyOtp A suspend function that is called when the OTP is completely filled.
- * It should return `true` for a valid OTP and `false` otherwise.
- * @param onSuccess A callback that is invoked when the OTP is successfully verified.
- * @param onError A callback that is invoked when the OTP verification fails.
- * @param shape The visual shape of each OTP box (e.g., RoundedBox, Circle, UnderLine).
- * @param modifier The modifier to be applied to the layout.
- * @param textStyle The text style to be applied to the digits.
- * @param borderSize The size of the border for each box.
+ * @param verifyOtp A suspend function called when the OTP is completely filled.
+ *                  Should return `true` for a valid OTP and `false` otherwise.
+ * @param onSuccess Callback invoked when OTP verification succeeds.
+ * @param onError Callback invoked when OTP verification fails.
+ * @param shape Visual shape of each OTP box (RoundedBox, Circle, Underline).
+ * @param modifier Modifier to be applied to the entire OTP field layout.
+ * @param boxSize Size of each OTP box (width & height).
+ * @param borderSize Thickness of the border around each box.
+ * @param spacing Optional horizontal spacing between boxes. Defaults to evenly distributed.
+ * @param textStyle Text style for OTP digits.
+ * @param shakeMagnitude Magnitude of shake animation when OTP verification fails.
+ * @param shakeDuration Duration of each shake movement in milliseconds.
+ * @param shakeIterations Number of shake repetitions when OTP verification fails.
  */
 
 
@@ -62,13 +75,18 @@ import kotlin.math.roundToInt
 fun OtpTextField(
     otpValue: String,
     onOtpValueChange: (String) -> Unit,
+    otpLength: Int = 4,
     onSuccess: () -> Unit = {},
     onError: () -> Unit = {},
-    otpLength: Int = 4,
     shape: OtpShape = OtpShape.RoundedBox,
     modifier: Modifier = Modifier,
-    textStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(Color.Black),
+    boxSize: Dp = 48.dp,
     borderSize: Dp = 2.dp,
+    spacing: Dp? = null, // Optional custom spacing
+    textStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(Color.Black),
+    shakeMagnitude: Float = 20f,
+    shakeDuration: Int = 100,
+    shakeIterations: Int = 3,
     verifyOtp: suspend (String) -> Boolean // backend verification
 ) {
     SmsReader { receivedOtp ->
@@ -76,10 +94,9 @@ fun OtpTextField(
     }
 
     var state by remember { mutableStateOf<OtpState>(OtpState.Idle) }
-    val shakeOffset = remember { Animatable(0f) }
+    val shakeXOffset = remember { Animatable(0f) }
 
-
-    // Trigger backend verification once OTP complete
+    // Trigger backend verification once OTP is complete
     LaunchedEffect(otpValue) {
         if (otpValue.length == otpLength && state != OtpState.Success) {
             state = if (verifyOtp(otpValue)) OtpState.Success else OtpState.Error
@@ -88,18 +105,18 @@ fun OtpTextField(
 
     // Shake & callbacks
     LaunchedEffect(state) {
-        when(state) {
+        when (state) {
             is OtpState.Error -> {
-                onOtpValueChange("") // Use callback to clear value
-                shakeOffset.animateTo(
-                    targetValue = 20f,
+                onOtpValueChange("") // clear input
+                shakeXOffset.animateTo(
+                    targetValue = shakeMagnitude,
                     animationSpec = repeatable(
-                        iterations = 3,
-                        animation = tween(100),
+                        iterations = shakeIterations,
+                        animation = tween(shakeDuration),
                         repeatMode = RepeatMode.Reverse
                     )
                 )
-                shakeOffset.snapTo(0f)
+                shakeXOffset.snapTo(0f)
                 state = OtpState.Idle
                 onError()
             }
@@ -111,20 +128,22 @@ fun OtpTextField(
     BasicTextField(
         value = otpValue,
         onValueChange = { newValue ->
-            if (newValue.all { it.isDigit() } && state != OtpState.Success && newValue.length <= otpLength) {
+            if (newValue.all { it.isDigit() } && newValue.length <= otpLength && state != OtpState.Success) {
                 onOtpValueChange(newValue)
             }
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         decorationBox = {
-            Box(modifier = modifier.offset { IntOffset(shakeOffset.value.roundToInt(), 0) }) {
+            Box(modifier = modifier.offset { IntOffset(shakeXOffset.value.roundToInt(), 0) }) {
                 OtpBoxes(
                     value = otpValue,
                     otpLength = otpLength,
                     shape = shape,
                     state = state,
                     textStyle = textStyle,
-                    borderSize = borderSize
+                    borderSize = borderSize,
+                    boxSize = boxSize,
+                    spacing = spacing
                 )
             }
         }
@@ -138,19 +157,35 @@ private fun OtpBoxes(
     shape: OtpShape,
     state: OtpState,
     textStyle: TextStyle,
-    borderSize: Dp) {
-    val borderColor = when(state) {
+    borderSize: Dp,
+    boxSize: Dp,
+    spacing: Dp?
+) {
+    val borderColor = when (state) {
         is OtpState.Success -> Color(0xFF81C784)
         is OtpState.Error -> Color(0xFFE57373)
         else -> Color.Black
     }
 
     Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (spacing != null) {
+            Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+        } else {
+            Arrangement.SpaceEvenly
+        },
+        verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(otpLength) { index ->
             val digit = value.getOrNull(index)?.toString() ?: ""
-            OtpBox(digit, borderColor, borderSize, textStyle, shape)
+            OtpBox(
+                digit = digit,
+                borderColor = borderColor,
+                borderSize = borderSize,
+                boxSize = boxSize,
+                shape = shape,
+                textStyle = textStyle
+            )
         }
     }
 }
@@ -160,15 +195,16 @@ private fun OtpBox(
     digit: String,
     borderColor: Color,
     borderSize: Dp,
-    textStyle: TextStyle,
+    boxSize: Dp,
     shape: OtpShape,
+    textStyle: TextStyle,
     modifier: Modifier = Modifier
 ) {
-    when(shape) {
+    when (shape) {
         OtpShape.Underline -> Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = modifier.width(40.dp)
+            modifier = modifier.width(boxSize)
         ) {
             Text(digit, style = textStyle)
             Box(
@@ -179,13 +215,14 @@ private fun OtpBox(
             )
         }
         OtpShape.RoundedBox -> Box(
-            modifier = modifier.size(40.dp).border(borderSize, borderColor, RoundedCornerShape(8.dp)),
+            modifier = modifier.size(boxSize).border(borderSize, borderColor, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center
         ) { Text(digit, style = textStyle) }
 
         OtpShape.Circle -> Box(
-            modifier = modifier.size(40.dp).border(borderSize, borderColor, CircleShape),
+            modifier = modifier.size(boxSize).border(borderSize, borderColor, CircleShape),
             contentAlignment = Alignment.Center
         ) { Text(digit, style = textStyle) }
     }
 }
+

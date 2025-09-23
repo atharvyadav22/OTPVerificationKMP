@@ -121,7 +121,7 @@ mavenPublishing {
     coordinates(
         groupId = "io.github.atharvyadav22",
         artifactId = "otp-verification-kmp",
-        version = "1.1.0"
+        version = "1.2.0"
     )
 
     pom {
