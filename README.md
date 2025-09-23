@@ -1,8 +1,6 @@
-````markdown
 # 🔑 OTP Verification KMP
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.atharvyadav22/otp-verification-kmp.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.atharvyadav22/otp-verification-kmp)
-[![License](https://img.shields.io/github/license/atharvyadav22/otpVerificationKmp)](LICENSE)
 
 A **lightweight & customizable OTP/PIN input component** for **Kotlin Multiplatform (Android, iOS, Desktop, JVM)** built with Jetpack Compose.  
 ✨ Features **auto SMS reading on Android**, animations, adaptive spacing, box sizing, and full styling control.
@@ -31,7 +29,7 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-````
+```
 
 ### Step 2 — Add the dependency
 
