@@ -1,5 +1,4 @@
 rootProject.name = "OTPVerificationKMP"
-enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
     repositories {
@@ -32,5 +31,7 @@ plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
-include(":composeApp")
-include(":sampleapplication")
+include(":androidApp")
+include(":desktopApp")
+include(":shared")
+include(":webApp")

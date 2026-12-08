@@ -2,7 +2,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.atharvyadav22/otp-verification-kmp.svg?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.atharvyadav22/otp-verification-kmp)
 
-A **lightweight & customizable OTP/PIN input component** for **Kotlin Multiplatform (Android, iOS, Desktop, JVM)** built with Jetpack Compose.  
+A **lightweight & customizable OTP/PIN input component** for **Kotlin Multiplatform (Android, iOS, Desktop, Web)** built with Jetpack Compose.  
 ✨ Features **auto SMS reading on Android**, animations, adaptive spacing, box sizing, and full styling control.
 
 ---
@@ -13,7 +13,7 @@ A **lightweight & customizable OTP/PIN input component** for **Kotlin Multiplatf
 * 📏 Adaptive layout → Supports default evenly spaced boxes or custom spacing & box size  
 * 🤖 Android Auto SMS Reading → via **Google SMS User Consent API**  
 * 🔄 Smart States → Success ✅ / Error ❌ / Loading ⏳ with shake animation  
-* 📱 Cross-Platform → Android, iOS, Desktop, JVM with a single codebase  
+* 📱 Cross-Platform → Android, iOS, Desktop, Web with a single codebase  
 * ⚡ Plug & Play → Drop in `OtpTextField` and connect to your backend  
 
 ---
@@ -65,7 +65,7 @@ OtpTextField(
 <img src="https://raw.githubusercontent.com/atharvyadav22/otpVerificationKmp/main/readme_assets/demo_usage.gif" width="300" alt="Demo usage">
 
 👉 **See full demo with multiple styles here**:
-[LibraryPreview.kt](https://github.com/atharvyadav22/otpVerificationKmp/blob/main/sampleapplication/src/main/java/com/aystudio/sampleapplication/ui/LibraryPreview.kt)
+[LibraryPreview.kt](https://github.com/atharvyadav22/otpVerificationKmp/blob/main/androidApp/src/main/kotlin/com/aystudio/sampleapplication/ui/LibraryPreview.kt)
 
 ---
 
