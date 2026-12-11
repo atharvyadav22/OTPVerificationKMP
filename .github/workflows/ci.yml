@@ -49,9 +49,9 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
       # --stacktrace prints exact failure traces in CI logs; --continue runs all test suites.
-      # --no-daemon avoids leaving a background daemon running before cache save on ephemeral VMs.
+      # No --no-daemon: setup-gradle reuses the warm Gradle/Kotlin daemons across steps and stops them at job end.
       - name: Run unit tests
-        run: ./gradlew :shared:testAndroidHostTest :shared:jvmTest --stacktrace --continue --no-daemon
+        run: ./gradlew :shared:testAndroidHostTest :shared:jvmTest --stacktrace --continue
 
       - name: Assemble Android, Desktop & Web apps
         run: |
@@ -60,8 +60,7 @@ jobs:
             :desktopApp:assemble \
             :webApp:jsBrowserDistribution \
             :webApp:wasmJsBrowserDistribution \
-            --stacktrace \
-            --no-daemon
+            --stacktrace
 
       # Verifies POM, .module, sources, and Dokka Javadoc JARs for targets supported on Linux.
       - name: Dry-run local Maven packaging (non-Apple targets)
@@ -72,8 +71,7 @@ jobs:
             :shared:publishJsPublicationToMavenLocal \
             :shared:publishWasmJsPublicationToMavenLocal \
             :shared:publishKotlinMultiplatformPublicationToMavenLocal \
-            --stacktrace \
-            --no-daemon
+            --stacktrace
 
       # Uploads HTML test and Gradle problem reports only if a step fails for quick debugging.
       - name: Upload test & error reports on failure
@@ -112,15 +110,17 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
+      # Standard macos-latest runners have 7 GB RAM; keep Gradle + Kotlin heaps bounded to prevent disk swapping.
       - name: Run iOS tests, link framework & verify full Maven packaging
         run: |
           ./gradlew \
             :shared:iosSimulatorArm64Test \
             :shared:linkDebugFrameworkIosSimulatorArm64 \
             :shared:publishToMavenLocal \
+            -Dorg.gradle.jvmargs=-Xmx3072m \
+            -Dkotlin.daemon.jvmargs=-Xmx2048m \
             --stacktrace \
-            --continue \
-            --no-daemon
+            --continue
 
       - name: Upload test & error reports on failure
         if: ${{ failure() }}
