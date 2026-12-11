@@ -1,0 +1,134 @@
+name: CI
+
+# Runs automatically on every Pull Request and push to main.
+# Only verifies tests, app builds, and local packaging — never publishes to Maven Central.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# Principle of least privilege: workflow only reads code (no write or secret access).
+permissions:
+  contents: read
+
+# Prevents duplicate builds from piling up: if you push new commits to an open PR,
+# the older in-progress check is canceled automatically; checks on main are never canceled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # Runs on Linux (fast & free/cheap) for Android, Desktop, Web, and non-Apple Maven packaging.
+  # iOS runs in parallel in the separate macOS job below because Apple targets require macOS + Xcode.
+  android-desktop-web:
+    name: Android, Desktop & Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Eclipse Temurin is the official Adoptium OpenJDK build recommended by GitHub & Gradle.
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Ensures Android SDK command-line tools and licenses are ready (for compileSdk 37.1).
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      # Validates gradlew checksum, prints a Gradle Job Summary, and caches ~/.gradle.
+      # PRs read the cache without modifying it so feature branches cannot overwrite main's cache.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      # --stacktrace prints exact failure traces in CI logs; --continue runs all test suites.
+      # --no-daemon avoids leaving a background daemon running before cache save on ephemeral VMs.
+      - name: Run unit tests
+        run: ./gradlew :shared:testAndroidHostTest :shared:jvmTest --stacktrace --continue --no-daemon
+
+      - name: Assemble Android, Desktop & Web apps
+        run: |
+          ./gradlew \
+            :androidApp:assembleDebug \
+            :desktopApp:assemble \
+            :webApp:jsBrowserDistribution \
+            :webApp:wasmJsBrowserDistribution \
+            --stacktrace \
+            --no-daemon
+
+      # Verifies POM, .module, sources, and Dokka Javadoc JARs for targets supported on Linux.
+      - name: Dry-run local Maven packaging (non-Apple targets)
+        run: |
+          ./gradlew \
+            :shared:publishAndroidPublicationToMavenLocal \
+            :shared:publishJvmPublicationToMavenLocal \
+            :shared:publishJsPublicationToMavenLocal \
+            :shared:publishWasmJsPublicationToMavenLocal \
+            :shared:publishKotlinMultiplatformPublicationToMavenLocal \
+            --stacktrace \
+            --no-daemon
+
+      # Uploads HTML test and Gradle problem reports only if a step fails for quick debugging.
+      - name: Upload test & error reports on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-reports-android-desktop-web
+          path: |
+            **/build/reports/tests/
+            build/reports/problems/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Separate job because Apple/Kotlin-Native (iosArm64, iosSimulatorArm64) can only compile on macOS.
+  ios:
+    name: iOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Needed here too because full :shared:publishToMavenLocal also packages the Android AAR.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Run iOS tests, link framework & verify full Maven packaging
+        run: |
+          ./gradlew \
+            :shared:iosSimulatorArm64Test \
+            :shared:linkDebugFrameworkIosSimulatorArm64 \
+            :shared:publishToMavenLocal \
+            --stacktrace \
+            --continue \
+            --no-daemon
+
+      - name: Upload test & error reports on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-reports-ios
+          path: |
+            **/build/reports/tests/
+            build/reports/problems/
+          if-no-files-found: ignore
+          retention-days: 7
