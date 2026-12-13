@@ -1,0 +1,108 @@
+name: Publish to Maven Central
+
+# Release-only CD workflow: NEVER runs on regular commits or Pull Requests.
+# Publishes ONLY when you publish a GitHub Release (e.g. v1.2.1) or run it manually.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (e.g. 1.2.1 or 1.2.1-SNAPSHOT)"
+        required: true
+        type: string
+
+# Least-privilege permissions: only reads repo contents to build and upload to Maven Central.
+permissions:
+  contents: read
+
+# Never cancel an active Maven Central publish mid-upload.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish KMP Library
+    # macos-latest is required so Apple targets (iosArm64, iosSimulatorArm64)
+    # publish alongside Android, JVM, JS, and WasmJS.
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Required because :shared:publishToMavenCentral also builds the Android AAR (compileSdk 37.1).
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      # Strips optional leading 'v' from release tags (v1.2.1 -> 1.2.1) and validates format.
+      - name: Resolve and validate release version
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            VERSION="${{ github.event.release.tag_name }}"
+            VERSION="${VERSION#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+
+          if [ -z "$VERSION" ] || ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'; then
+            echo "Error: Invalid version '$VERSION'. Expected format like 1.2.1 or 1.2.1-SNAPSHOT."
+            exit 1
+          fi
+
+          echo "Publishing version: $VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      # Fail fast with a clear message if any required GitHub Secret is missing.
+      - name: Verify publishing secrets are configured
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          SIGNING_IN_MEMORY_KEY: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          SIGNING_IN_MEMORY_KEY_PASSWORD: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+        run: |
+          for var in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD SIGNING_IN_MEMORY_KEY SIGNING_IN_MEMORY_KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              echo "Error: Required GitHub Secret '$var' is not set."
+              exit 1
+            fi
+          done
+
+      # Publishes all KMP targets + Dokka Javadocs, signs with GPG, and auto-releases on Central Portal.
+      # Bounded heaps keep macos-latest (7 GB RAM) from swapping during Kotlin/Native compilation.
+      - name: Publish to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_IN_MEMORY_KEY_PASSWORD }}
+        run: |
+          ./gradlew :shared:publishToMavenCentral \
+            -PVERSION_NAME="${{ env.VERSION }}" \
+            -Dorg.gradle.jvmargs=-Xmx3072m \
+            -Dkotlin.daemon.jvmargs=-Xmx2048m \
+            --stacktrace \
+            --no-configuration-cache \
+            --no-daemon
+
+      - name: Upload Gradle error reports on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: publish-error-reports
+          path: build/reports/problems/
+          if-no-files-found: ignore
+          retention-days: 7
