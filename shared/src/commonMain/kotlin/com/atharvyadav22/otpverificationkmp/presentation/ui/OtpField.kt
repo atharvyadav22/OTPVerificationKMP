@@ -89,7 +89,7 @@ fun OtpTextField(
     shakeIterations: Int = 3,
     verifyOtp: suspend (String) -> Boolean // backend verification
 ) {
-    SmsReader { receivedOtp ->
+    SmsReader(otpLength = otpLength) { receivedOtp ->
         onOtpValueChange(receivedOtp)
     }
 
