@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,6 +27,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +42,11 @@ import com.atharvyadav22.otpverificationkmp.SmsReader
 import com.atharvyadav22.otpverificationkmp.utils.OtpShape
 import com.atharvyadav22.otpverificationkmp.utils.OtpState
 import kotlin.math.roundToInt
+
+private val BoxCornerShape = RoundedCornerShape(8.dp)
+private val UnderlineCornerShape = RoundedCornerShape(50)
+private val SuccessBorderColor = Color(0xFF81C784)
+private val ErrorBorderColor = Color(0xFFE57373)
 
 /**
  * A composable function that provides a highly customizable OTP input field.
@@ -55,8 +63,6 @@ import kotlin.math.roundToInt
  * @param otpValue The current value of the OTP field.
  * @param onOtpValueChange A callback invoked when the OTP value changes.
  * @param otpLength The total number of digits in the OTP.
- * @param verifyOtp A suspend function called when the OTP is completely filled.
- *                  Should return `true` for a valid OTP and `false` otherwise.
  * @param onSuccess Callback invoked when OTP verification succeeds.
  * @param onError Callback invoked when OTP verification fails.
  * @param shape Visual shape of each OTP box (RoundedBox, Circle, Underline).
@@ -68,9 +74,9 @@ import kotlin.math.roundToInt
  * @param shakeMagnitude Magnitude of shake animation when OTP verification fails.
  * @param shakeDuration Duration of each shake movement in milliseconds.
  * @param shakeIterations Number of shake repetitions when OTP verification fails.
+ * @param verifyOtp A suspend function called when the OTP is completely filled.
+ *                  Should return `true` for a valid OTP and `false` otherwise.
  */
-
-
 @Composable
 fun OtpTextField(
     otpValue: String,
@@ -82,56 +88,72 @@ fun OtpTextField(
     modifier: Modifier = Modifier,
     boxSize: Dp = 48.dp,
     borderSize: Dp = 2.dp,
-    spacing: Dp? = null, // Optional custom spacing
-    textStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(Color.Black),
+    spacing: Dp? = null,
+    textStyle: TextStyle = MaterialTheme.typography.titleMedium.copy(color = LocalContentColor.current),
     shakeMagnitude: Float = 20f,
     shakeDuration: Int = 100,
     shakeIterations: Int = 3,
-    verifyOtp: suspend (String) -> Boolean // backend verification
+    verifyOtp: suspend (String) -> Boolean
 ) {
-    SmsReader(otpLength = otpLength) { receivedOtp ->
-        onOtpValueChange(receivedOtp)
-    }
+    val currentOnOtpValueChange by rememberUpdatedState(onOtpValueChange)
+    val currentVerifyOtp by rememberUpdatedState(verifyOtp)
+    val currentOnSuccess by rememberUpdatedState(onSuccess)
+    val currentOnError by rememberUpdatedState(onError)
 
-    var state by remember { mutableStateOf<OtpState>(OtpState.Idle) }
+    var verifiedOtp by rememberSaveable { mutableStateOf<String?>(null) }
+    var state by remember {
+        mutableStateOf<OtpState>(
+            if (otpLength > 0 && verifiedOtp == otpValue && otpValue.length == otpLength) {
+                OtpState.Success
+            } else {
+                OtpState.Idle
+            }
+        )
+    }
     val shakeXOffset = remember { Animatable(0f) }
 
-    // Trigger backend verification once OTP is complete
-    LaunchedEffect(otpValue) {
-        if (otpValue.length == otpLength && state != OtpState.Success) {
-            state = if (verifyOtp(otpValue)) OtpState.Success else OtpState.Error
+    fun submitInput(rawInput: String) {
+        if (state != OtpState.Idle) return
+        val sanitized = sanitizeOtpInput(rawInput, otpLength)
+        if (sanitized != otpValue) {
+            currentOnOtpValueChange(sanitized)
         }
     }
 
-    // Shake & callbacks
-    LaunchedEffect(state) {
-        when (state) {
-            is OtpState.Error -> {
-                onOtpValueChange("") // clear input
-                shakeXOffset.animateTo(
-                    targetValue = shakeMagnitude,
-                    animationSpec = repeatable(
-                        iterations = shakeIterations,
-                        animation = tween(shakeDuration),
-                        repeatMode = RepeatMode.Reverse
-                    )
-                )
-                shakeXOffset.snapTo(0f)
-                state = OtpState.Idle
-                onError()
-            }
-            is OtpState.Success -> onSuccess()
-            else -> Unit
+    SmsReader(otpLength = otpLength, onOtpReceived = ::submitInput)
+
+    LaunchedEffect(otpValue, otpLength) {
+        if (verifiedOtp != null && (otpValue != verifiedOtp || otpValue.length != otpLength)) {
+            verifiedOtp = null
+            if (state == OtpState.Success) state = OtpState.Idle
         }
+        if (otpLength > 0 && otpValue.length == otpLength && state == OtpState.Idle) {
+            if (currentVerifyOtp(otpValue)) {
+                verifiedOtp = otpValue
+                state = OtpState.Success
+                currentOnSuccess()
+            } else {
+                state = OtpState.Error
+            }
+        }
+    }
+
+    LaunchedEffect(state) {
+        if (state !is OtpState.Error) return@LaunchedEffect
+        shakeXOffset.shakeError(
+            magnitude = shakeMagnitude,
+            durationMillis = shakeDuration,
+            iterations = shakeIterations
+        )
+        currentOnOtpValueChange("")
+        state = OtpState.Idle
+        currentOnError()
     }
 
     BasicTextField(
         value = otpValue,
-        onValueChange = { newValue ->
-            if (newValue.all { it.isDigit() } && newValue.length <= otpLength && state != OtpState.Success) {
-                onOtpValueChange(newValue)
-            }
-        },
+        onValueChange = ::submitInput,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         decorationBox = {
             Box(modifier = modifier.offset { IntOffset(shakeXOffset.value.roundToInt(), 0) }) {
@@ -150,6 +172,22 @@ fun OtpTextField(
     )
 }
 
+private suspend fun Animatable<Float, *>.shakeError(
+    magnitude: Float,
+    durationMillis: Int,
+    iterations: Int
+) {
+    animateTo(
+        targetValue = magnitude,
+        animationSpec = repeatable(
+            iterations = iterations,
+            animation = tween(durationMillis),
+            repeatMode = RepeatMode.Reverse
+        )
+    )
+    snapTo(0f)
+}
+
 @Composable
 private fun OtpBoxes(
     value: String,
@@ -162,22 +200,23 @@ private fun OtpBoxes(
     spacing: Dp?
 ) {
     val borderColor = when (state) {
-        is OtpState.Success -> Color(0xFF81C784)
-        is OtpState.Error -> Color(0xFFE57373)
-        else -> Color.Black
+        is OtpState.Success -> SuccessBorderColor
+        is OtpState.Error -> ErrorBorderColor
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val horizontalArrangement = if (spacing != null) {
+        Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+    } else {
+        Arrangement.SpaceEvenly
     }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (spacing != null) {
-            Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
-        } else {
-            Arrangement.SpaceEvenly
-        },
+        horizontalArrangement = horizontalArrangement,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        repeat(otpLength) { index ->
-            val digit = value.getOrNull(index)?.toString() ?: ""
+        repeat(otpLength.coerceAtLeast(0)) { index ->
+            val digit = value.getOrNull(index)?.toString().orEmpty()
             OtpBox(
                 digit = digit,
                 borderColor = borderColor,
@@ -200,8 +239,8 @@ private fun OtpBox(
     textStyle: TextStyle,
     modifier: Modifier = Modifier
 ) {
-    when (shape) {
-        OtpShape.Underline -> Column(
+    if (shape == OtpShape.Underline) {
+        Column(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier.width(boxSize)
@@ -211,18 +250,32 @@ private fun OtpBox(
                 modifier = Modifier
                     .height(borderSize)
                     .fillMaxWidth()
-                    .background(borderColor, RoundedCornerShape(50))
+                    .background(borderColor, UnderlineCornerShape)
             )
         }
-        OtpShape.RoundedBox -> Box(
-            modifier = modifier.size(boxSize).border(borderSize, borderColor, RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center
-        ) { Text(digit, style = textStyle) }
+        return
+    }
 
-        OtpShape.Circle -> Box(
-            modifier = modifier.size(boxSize).border(borderSize, borderColor, CircleShape),
-            contentAlignment = Alignment.Center
-        ) { Text(digit, style = textStyle) }
+    val boxShape = if (shape == OtpShape.Circle) CircleShape else BoxCornerShape
+    Box(
+        modifier = modifier
+            .size(boxSize)
+            .border(borderSize, borderColor, boxShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(digit, style = textStyle)
     }
 }
 
+/** Filters pasted or typed OTP input to digits only and clamps to [maxLength]. */
+internal fun sanitizeOtpInput(input: String, maxLength: Int): String {
+    if (maxLength <= 0) return ""
+    return buildString(maxLength) {
+        for (ch in input) {
+            if (ch.isDigit()) {
+                append(ch)
+                if (length == maxLength) break
+            }
+        }
+    }
+}
