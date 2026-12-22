@@ -2,12 +2,16 @@ package com.atharvyadav22.otpverificationkmp.presentation.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.repeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -40,12 +44,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.SolidColor
 import com.atharvyadav22.otpverificationkmp.SmsReader
 import com.atharvyadav22.otpverificationkmp.utils.OtpShape
 import com.atharvyadav22.otpverificationkmp.utils.OtpState
 import kotlin.math.roundToInt
 
-private val BoxCornerShape = RoundedCornerShape(8.dp)
 private val UnderlineCornerShape = RoundedCornerShape(50)
 private val SuccessBorderColor = Color(0xFF81C784)
 private val ErrorBorderColor = Color(0xFFE57373)
@@ -76,6 +80,18 @@ private val ErrorBorderColor = Color(0xFFE57373)
  * @param shakeMagnitude Magnitude of shake animation when OTP verification fails.
  * @param shakeDuration Duration of each shake movement in milliseconds.
  * @param shakeIterations Number of shake repetitions when OTP verification fails.
+ * @param status Optional externally managed status. When supplied, automatic callback verification is disabled.
+ * @param enabled Whether the field accepts input.
+ * @param enableSmsAutofill Whether Android SMS User Consent autofill is active.
+ * @param smsRestartKey Change this value to restart the Android SMS listener.
+ * @param focusedBorderColor Border color for the focused cell.
+ * @param idleBorderColor Border color for idle cells.
+ * @param successBorderColor Border color used for success.
+ * @param errorBorderColor Border color used for errors.
+ * @param containerColor Background color for each cell.
+ * @param cornerRadius Corner radius for rounded cells.
+ * @param placeholder Optional character shown in empty cells.
+ * @param cursorColor Color of the blinking cursor.
  * @param verifyOtp A suspend function called when the OTP is completely filled.
  *                  Should return `true` for a valid OTP and `false` otherwise.
  */
@@ -95,7 +111,19 @@ fun OtpTextField(
     shakeMagnitude: Float = 20f,
     shakeDuration: Int = 100,
     shakeIterations: Int = 3,
-    verifyOtp: suspend (String) -> Boolean
+    status: OtpState? = null,
+    enabled: Boolean = true,
+    enableSmsAutofill: Boolean = true,
+    smsRestartKey: Any? = Unit,
+    focusedBorderColor: Color = Color.Unspecified,
+    idleBorderColor: Color = Color.Unspecified,
+    successBorderColor: Color = SuccessBorderColor,
+    errorBorderColor: Color = ErrorBorderColor,
+    containerColor: Color = Color.Transparent,
+    cornerRadius: Dp = 8.dp,
+    placeholder: Char? = null,
+    cursorColor: Color = Color.Unspecified,
+    verifyOtp: suspend (String) -> Boolean = { true },
 ) {
     val currentOnOtpValueChange by rememberUpdatedState(onOtpValueChange)
     val currentVerifyOtp by rememberUpdatedState(verifyOtp)
@@ -116,22 +144,30 @@ fun OtpTextField(
     var isFocused by remember { mutableStateOf(false) }
     val shakeXOffset = remember { Animatable(0f) }
 
+    val displayedState = status ?: state
+    val inputEnabled = enabled && displayedState == OtpState.Idle
+
     fun submitInput(rawInput: String) {
-        if (state != OtpState.Idle || isVerifying) return
+        if (!inputEnabled || isVerifying) return
         val sanitized = sanitizeOtpInput(rawInput, otpLength)
         if (sanitized != otpValue) {
             currentOnOtpValueChange(sanitized)
         }
     }
 
-    SmsReader(otpLength = otpLength, onOtpReceived = ::submitInput)
+    SmsReader(
+        otpLength = otpLength,
+        enabled = enableSmsAutofill && inputEnabled,
+        restartKey = smsRestartKey,
+        onOtpReceived = ::submitInput
+    )
 
-    LaunchedEffect(otpValue, otpLength) {
+    LaunchedEffect(otpValue, otpLength, status, enabled) {
         if (verifiedOtp != null && (otpValue != verifiedOtp || otpValue.length != otpLength)) {
             verifiedOtp = null
             if (state == OtpState.Success) state = OtpState.Idle
         }
-        if (otpLength > 0 && otpValue.length == otpLength && state == OtpState.Idle) {
+        if (status == null && enabled && otpLength > 0 && otpValue.length == otpLength && state == OtpState.Idle) {
             isVerifying = true
             val isVerified = try {
                 currentVerifyOtp(otpValue)
@@ -164,6 +200,8 @@ fun OtpTextField(
         value = otpValue,
         onValueChange = ::submitInput,
         modifier = Modifier.onFocusChanged { isFocused = it.hasFocus },
+        enabled = inputEnabled,
+        cursorBrush = SolidColor(cursorColor.resolveColor(MaterialTheme.colorScheme.primary)),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         decorationBox = {
@@ -172,13 +210,22 @@ fun OtpTextField(
                     value = otpValue,
                     otpLength = otpLength,
                     shape = shape,
-                    state = state,
+                    state = displayedState,
                     isFocused = isFocused,
-                    isVerifying = isVerifying,
+                    isVerifying = isVerifying || displayedState == OtpState.Loading,
+                    enabled = inputEnabled,
                     textStyle = textStyle,
                     borderSize = borderSize,
                     boxSize = boxSize,
-                    spacing = spacing
+                    spacing = spacing,
+                    idleBorderColor = idleBorderColor.resolveColor(MaterialTheme.colorScheme.outline),
+                    focusedBorderColor = focusedBorderColor.resolveColor(MaterialTheme.colorScheme.primary),
+                    successBorderColor = successBorderColor,
+                    errorBorderColor = errorBorderColor,
+                    containerColor = containerColor,
+                    cornerRadius = cornerRadius,
+                    placeholder = placeholder,
+                    cursorColor = cursorColor.resolveColor(MaterialTheme.colorScheme.primary)
                 )
             }
         }
@@ -209,50 +256,74 @@ private fun OtpBoxes(
     state: OtpState,
     isFocused: Boolean,
     isVerifying: Boolean,
+    enabled: Boolean,
     textStyle: TextStyle,
     borderSize: Dp,
     boxSize: Dp,
-    spacing: Dp?
+    spacing: Dp?,
+    idleBorderColor: Color,
+    focusedBorderColor: Color,
+    successBorderColor: Color,
+    errorBorderColor: Color,
+    containerColor: Color,
+    cornerRadius: Dp,
+    placeholder: Char?,
+    cursorColor: Color
 ) {
-    val idleBorderColor = MaterialTheme.colorScheme.outline
-    val focusedBorderColor = MaterialTheme.colorScheme.primary
-    val activeIndex = if (isFocused && state == OtpState.Idle && !isVerifying && otpLength > 0) {
+    val activeIndex = if (enabled && isFocused && state == OtpState.Idle && !isVerifying && otpLength > 0) {
         value.length.coerceIn(0, otpLength - 1)
     } else {
         -1
     }
-    val horizontalArrangement = if (spacing != null) {
-        Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
-    } else {
-        Arrangement.SpaceEvenly
-    }
+    val count = otpLength.coerceAtLeast(0)
+    if (count == 0) return
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = horizontalArrangement,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        repeat(otpLength.coerceAtLeast(0)) { index ->
-            val digit = value.getOrNull(index)?.toString().orEmpty()
-            val borderColor = when {
-                state is OtpState.Success -> SuccessBorderColor
-                state is OtpState.Error -> ErrorBorderColor
-                isVerifying || index == activeIndex -> focusedBorderColor
-                else -> idleBorderColor
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val horizontalGaps = if (spacing != null) {
+            spacing * (count - 1).toFloat()
+        } else {
+            6.dp * count.toFloat()
+        }
+        val availableBoxWidth = ((maxWidth - horizontalGaps) / count).coerceAtLeast(0.dp)
+        val effectiveBoxSize = minOf(boxSize, availableBoxWidth)
+        val horizontalArrangement = if (spacing != null) {
+            Arrangement.spacedBy(spacing, Alignment.CenterHorizontally)
+        } else {
+            Arrangement.SpaceEvenly
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = horizontalArrangement,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(count) { index ->
+                val digit = value.getOrNull(index)?.toString().orEmpty()
+                val borderColor = when {
+                    state is OtpState.Success -> successBorderColor
+                    state is OtpState.Error -> errorBorderColor
+                    isVerifying || index == activeIndex -> focusedBorderColor
+                    else -> idleBorderColor
+                }
+                val slotModifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(if (spacing == null) Modifier.padding(horizontal = 3.dp) else Modifier)
+
+                OtpBox(
+                    digit = digit,
+                    borderColor = borderColor,
+                    borderSize = borderSize,
+                    boxSize = effectiveBoxSize,
+                    shape = shape,
+                    textStyle = textStyle,
+                    containerColor = containerColor,
+                    cornerRadius = cornerRadius,
+                    placeholder = placeholder,
+                    showCursor = index == activeIndex,
+                    cursorColor = cursorColor,
+                    modifier = slotModifier
+                )
             }
-            val slotModifier = Modifier
-                .weight(1f, fill = false)
-                .then(if (spacing == null) Modifier.padding(horizontal = 3.dp) else Modifier)
-
-            OtpBox(
-                digit = digit,
-                borderColor = borderColor,
-                borderSize = borderSize,
-                boxSize = boxSize,
-                shape = shape,
-                textStyle = textStyle,
-                modifier = slotModifier
-            )
         }
     }
 }
@@ -265,6 +336,11 @@ private fun OtpBox(
     boxSize: Dp,
     shape: OtpShape,
     textStyle: TextStyle,
+    containerColor: Color,
+    cornerRadius: Dp,
+    placeholder: Char?,
+    showCursor: Boolean,
+    cursorColor: Color,
     modifier: Modifier = Modifier
 ) {
     if (shape == OtpShape.Underline) {
@@ -273,7 +349,7 @@ private fun OtpBox(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = modifier.width(boxSize)
         ) {
-            Text(digit, style = textStyle, maxLines = 1, softWrap = false)
+            OtpBoxContent(digit, textStyle, placeholder, showCursor, cursorColor)
             Box(
                 modifier = Modifier
                     .height(borderSize)
@@ -284,17 +360,56 @@ private fun OtpBox(
         return
     }
 
-    val boxShape = if (shape == OtpShape.Circle) CircleShape else BoxCornerShape
+    val boxShape = when (shape) {
+        OtpShape.Circle -> CircleShape
+        OtpShape.RoundedBox -> RoundedCornerShape(cornerRadius)
+        OtpShape.Underline -> UnderlineCornerShape
+    }
     Box(
         modifier = modifier
             .width(boxSize)
             .aspectRatio(1f)
+            .background(containerColor, boxShape)
             .border(borderSize, borderColor, boxShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(digit, style = textStyle, maxLines = 1, softWrap = false)
+        OtpBoxContent(digit, textStyle, placeholder, showCursor, cursorColor)
     }
 }
+
+@Composable
+private fun OtpBoxContent(
+    digit: String,
+    textStyle: TextStyle,
+    placeholder: Char?,
+    showCursor: Boolean,
+    cursorColor: Color
+) {
+    Box(contentAlignment = Alignment.Center) {
+        Text(
+            text = digit.ifEmpty { placeholder?.toString().orEmpty() },
+            style = textStyle,
+            maxLines = 1,
+            softWrap = false
+        )
+        if (showCursor) {
+            val transition = rememberInfiniteTransition()
+            val cursorAlpha by transition.animateFloat(
+                initialValue = 1f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(tween(durationMillis = 500), repeatMode = RepeatMode.Reverse)
+            )
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(textStyle.fontSize.value.dp)
+                    .background(cursorColor.copy(alpha = cursorAlpha))
+            )
+        }
+    }
+}
+
+private fun Color.resolveColor(fallback: Color): Color = if (this == Color.Unspecified) fallback else this
 
 /** Filters pasted or typed OTP input to digits only and clamps to [maxLength]. */
 internal fun sanitizeOtpInput(input: String, maxLength: Int): String {
