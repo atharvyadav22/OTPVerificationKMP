@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.atharvyadav22.otpverificationkmp.presentation.ui.OtpTextField
+import com.atharvyadav22.otpverificationkmp.utils.OtpInputMode
 import com.atharvyadav22.otpverificationkmp.utils.OtpShape
 import com.atharvyadav22.otpverificationkmp.utils.OtpState
 
@@ -91,6 +92,7 @@ fun LibraryPreview(innerPadding: PaddingValues) {
                 },
                 otpLength = 4,
                 shape = OtpShape.Circle,
+                maskChar = '•',
                 modifier = Modifier,
                 textStyle = MaterialTheme.typography.titleMedium.copy(Color.Black),
                 borderSize = 2.dp,
@@ -141,12 +143,38 @@ fun LibraryPreview(innerPadding: PaddingValues) {
                 onError = {},
                 otpLength = 6,
                 shape = OtpShape.Underline,
+                inputMode = OtpInputMode.Alphanumeric,
+                separator = { Text("·", style = MaterialTheme.typography.titleMedium) },
                 modifier = Modifier,
                 textStyle = MaterialTheme.typography.titleMedium.copy(Color.Black),
                 borderSize = 2.dp,
                 verifyOtp = { return@OtpTextField false })
 
-
+            var customOtp by remember { mutableStateOf("") }
+            Text("Custom cells")
+            OtpTextField(
+                otpValue = customOtp,
+                onOtpValueChange = { customOtp = it },
+                otpLength = 4,
+                inputMode = OtpInputMode.Alphanumeric,
+                cellContent = { cell ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (cell.isFocused) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(cell.value)
+                    }
+                },
+                verifyOtp = { true }
+            )
         }
     }
 }
